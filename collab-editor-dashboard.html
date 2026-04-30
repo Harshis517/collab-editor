@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Collaborative Editor — Live Dashboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --bg2: #161b27;
+    --bg3: #1c2333;
+    --border: rgba(99,115,145,0.25);
+    --border2: rgba(99,115,145,0.45);
+    --text: #cdd6f4;
+    --muted: #6c7a96;
+    --alice: #89b4fa;
+    --bob: #a6e3a1;
+    --carol: #fab387;
+    --accent: #cba6f7;
+    --red: #f38ba8;
+    --yellow: #f9e2af;
+    --green: #a6e3a1;
+    --mono: 'Courier New', monospace;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 16px;
+    line-height: 1.5;
+  }
+
+  h1 {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .subtitle {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .panel {
+    background: var(--bg2);
+    border: 0.5px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    position: relative;
+  }
+
+  .panel-label {
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  /* Peer cards */
+  .peer-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .peer-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .peer-name {
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .status-badge {
+    margin-left: auto;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 2px 7px;
+    border-radius: 10px;
+    text-transform: uppercase;
+  }
+
+  .badge-online  { background: rgba(166,227,161,0.15); color: var(--green); }
+  .badge-offline { background: rgba(243,139,168,0.15); color: var(--red);   }
+  .badge-syncing { background: rgba(249,226,175,0.15); color: var(--yellow); }
+
+  /* Document display */
+  .doc-display {
+    background: var(--bg3);
+    border: 0.5px solid var(--border);
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    min-height: 52px;
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+    word-break: break-all;
+    margin-bottom: 8px;
+    position: relative;
+    color: var(--text);
+  }
+
+  .char-span {
+    display: inline;
+    transition: background 0.2s, color 0.2s;
+    border-radius: 2px;
+  }
+
+  .char-span.inserting {
+    background: rgba(203,166,247,0.35);
+    color: #fff;
+  }
+
+  .char-span.from-alice { color: var(--alice); }
+  .char-span.from-bob   { color: var(--bob);   }
+  .char-span.from-carol { color: var(--carol);  }
+
+  .char-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 14px;
+    background: var(--accent);
+    vertical-align: text-bottom;
+    animation: blink 1s step-end infinite;
+    border-radius: 1px;
+  }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* Clock display */
+  .clock-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .clock-entry {
+    display: flex;
+    gap: 3px;
+    align-items: baseline;
+  }
+
+  .clock-peer { font-size: 10px; }
+  .clock-val  { font-size: 13px; font-weight: 600; }
+
+  /* Log display */
+  .log-scroll {
+    max-height: 130px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border2) transparent;
+  }
+
+  .log-entry {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 2px 0;
+    border-bottom: 0.5px solid rgba(99,115,145,0.1);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .log-entry:last-child { border-bottom: none; }
+
+  .log-idx   { color: var(--muted); min-width: 22px; text-align: right; }
+  .log-type  { min-width: 42px; font-weight: 600; font-size: 10px; }
+  .log-type.ins { color: var(--green); }
+  .log-type.del { color: var(--red);   }
+  .log-char  { min-width: 16px; }
+  .log-meta  { color: var(--muted); font-size: 10px; }
+
+  /* Event stream */
+  .event-entry {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 3px 0;
+    font-size: 11px;
+    border-bottom: 0.5px solid rgba(99,115,145,0.08);
+    animation: fadeIn 0.3s ease;
+  }
+
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:translateY(0)} }
+
+  .event-time { color: var(--muted); font-family: var(--mono); min-width: 40px; font-size: 10px; }
+  .event-text { flex: 1; }
+  .event-text.sync    { color: var(--accent); }
+  .event-text.edit    { color: var(--text);   }
+  .event-text.connect { color: var(--green);  }
+  .event-text.offline { color: var(--red);    }
+  .event-text.buffer  { color: var(--yellow); }
+
+  /* Vector clock visualization */
+  .vc-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .vc-cell {
+    background: var(--bg3);
+    border: 0.5px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 8px;
+    text-align: center;
+  }
+
+  .vc-cell-label { font-size: 9px; color: var(--muted); margin-bottom: 2px; }
+  .vc-cell-val   { font-size: 20px; font-weight: 700; font-family: var(--mono); transition: color 0.3s; }
+
+  /* Network topology */
+  .network-svg { width: 100%; height: 130px; display: block; }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  button {
+    font-size: 11px;
+    padding: 5px 11px;
+    border-radius: 5px;
+    border: 0.5px solid var(--border2);
+    background: var(--bg3);
+    color: var(--text);
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  button:hover { background: var(--bg2); border-color: var(--muted); }
+  button.active { border-color: var(--accent); color: var(--accent); }
+  button.danger { border-color: var(--red);    color: var(--red);    }
+  button.success{ border-color: var(--green);  color: var(--green);  }
+
+  /* Merge indicator */
+  .converge-bar {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--bg3);
+    margin-top: 6px;
+    overflow: hidden;
+  }
+  .converge-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--green);
+    transition: width 0.4s ease;
+  }
+
+  /* Stats row */
+  .stats-row {
+    display: flex;
+    gap: 16px;
+  }
+  .stat { text-align: center; }
+  .stat-val { font-size: 22px; font-weight: 700; font-family: var(--mono); line-height: 1; }
+  .stat-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 2px; }
+
+  /* Partition indicator */
+  .partition-overlay {
+    position: absolute;
+    inset: 0;
+    border-radius: 7px;
+    background: repeating-linear-gradient(
+      45deg,
+      transparent,
+      transparent 4px,
+      rgba(243,139,168,0.04) 4px,
+      rgba(243,139,168,0.04) 8px
+    );
+    pointer-events: none;
+    border: 1px solid rgba(243,139,168,0.3);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .partition-overlay.active { opacity: 1; }
+
+  .buffer-badge {
+    display: inline-block;
+    background: rgba(249,226,175,0.15);
+    color: var(--yellow);
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 8px;
+    margin-left: 4px;
+  }
+
+  hr { border: none; border-top: 0.5px solid var(--border); margin: 10px 0; }
+</style>
+</head>
+<body>
+
+<h1>Local-First Collaborative Editor — Live Dashboard</h1>
+<p class="subtitle">Simulating 3 peers with RGA CRDT · vector clocks · anti-entropy sync · causal delivery buffer</p>
+
+<div class="controls">
+  <button onclick="runScenario('type')" id="btn-type">▶ Simulate typing</button>
+  <button onclick="runScenario('concurrent')" id="btn-concurrent">⚡ Concurrent edits</button>
+  <button onclick="runScenario('partition')" class="danger" id="btn-partition">✂ Partition Bob</button>
+  <button onclick="runScenario('heal')"    class="success" id="btn-heal" disabled>⟳ Heal partition</button>
+  <button onclick="runScenario('chaos')"   id="btn-chaos">🌀 Chaos mode</button>
+  <button onclick="resetAll()" style="margin-left:auto">↺ Reset</button>
+</div>
+
+<!-- Peer panels -->
+<div class="grid">
+  <div class="panel" id="panel-alice">
+    <div class="partition-overlay" id="partition-alice"></div>
+    <div class="peer-header">
+      <div class="peer-dot" style="background:var(--alice)"></div>
+      <span class="peer-name" style="color:var(--alice)">alice</span>
+      <span class="status-badge badge-online" id="status-alice">online</span>
+    </div>
+    <div class="panel-label">document replica</div>
+    <div class="doc-display" id="doc-alice"><span class="char-cursor"></span></div>
+    <div class="panel-label" style="margin-top:8px">vector clock</div>
+    <div class="clock-row" id="clock-alice">
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--alice)">a:</span><span class="clock-val" id="vc-alice-a">0</span></div>
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--bob)">b:</span><span class="clock-val" id="vc-alice-b">0</span></div>
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--carol)">c:</span><span class="clock-val" id="vc-alice-c">0</span></div>
+    </div>
+    <div class="panel-label" style="margin-top:8px">log ops: <span id="log-count-alice">0</span> &nbsp;·&nbsp; buffered: <span id="buf-alice">0</span></div>
+    <div class="converge-bar"><div class="converge-fill" id="conv-alice" style="width:0%"></div></div>
+  </div>
+
+  <div class="panel" id="panel-bob">
+    <div class="partition-overlay" id="partition-bob"></div>
+    <div class="peer-header">
+      <div class="peer-dot" style="background:var(--bob)"></div>
+      <span class="peer-name" style="color:var(--bob)">bob</span>
+      <span class="status-badge badge-online" id="status-bob">online</span>
+    </div>
+    <div class="panel-label">document replica</div>
+    <div class="doc-display" id="doc-bob"><span class="char-cursor"></span></div>
+    <div class="panel-label" style="margin-top:8px">vector clock</div>
+    <div class="clock-row" id="clock-bob">
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--alice)">a:</span><span class="clock-val" id="vc-bob-a">0</span></div>
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--bob)">b:</span><span class="clock-val" id="vc-bob-b">0</span></div>
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--carol)">c:</span><span class="clock-val" id="vc-bob-c">0</span></div>
+    </div>
+    <div class="panel-label" style="margin-top:8px">log ops: <span id="log-count-bob">0</span> &nbsp;·&nbsp; buffered: <span id="buf-bob">0</span></div>
+    <div class="converge-bar"><div class="converge-fill" id="conv-bob" style="width:0%"></div></div>
+  </div>
+
+  <div class="panel" id="panel-carol">
+    <div class="partition-overlay" id="partition-carol"></div>
+    <div class="peer-header">
+      <div class="peer-dot" style="background:var(--carol)"></div>
+      <span class="peer-name" style="color:var(--carol)">carol</span>
+      <span class="status-badge badge-online" id="status-carol">online</span>
+    </div>
+    <div class="panel-label">document replica</div>
+    <div class="doc-display" id="doc-carol"><span class="char-cursor"></span></div>
+    <div class="panel-label" style="margin-top:8px">vector clock</div>
+    <div class="clock-row" id="clock-carol">
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--alice)">a:</span><span class="clock-val" id="vc-carol-a">0</span></div>
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--bob)">b:</span><span class="clock-val" id="vc-carol-b">0</span></div>
+      <div class="clock-entry"><span class="clock-peer" style="color:var(--carol)">c:</span><span class="clock-val" id="vc-carol-c">0</span></div>
+    </div>
+    <div class="panel-label" style="margin-top:8px">log ops: <span id="log-count-carol">0</span> &nbsp;·&nbsp; buffered: <span id="buf-carol">0</span></div>
+    <div class="converge-bar"><div class="converge-fill" id="conv-carol" style="width:0%"></div></div>
+  </div>
+</div>
+
+<!-- Bottom row -->
+<div class="grid-2">
+  <!-- Event stream + log -->
+  <div class="panel">
+    <div class="panel-label">event stream</div>
+    <div class="log-scroll" id="event-stream" style="max-height:200px"></div>
+  </div>
+
+  <!-- Network topology + stats -->
+  <div class="panel">
+    <div class="panel-label">network topology</div>
+    <svg class="network-svg" id="net-svg" viewBox="0 0 200 130">
+      <!-- Edges -->
+      <line id="edge-ab" x1="60" y1="50" x2="140" y2="50" stroke="rgba(99,115,145,0.4)" stroke-width="1.5" stroke-dasharray="none"/>
+      <line id="edge-ac" x1="60"  y1="50" x2="100" y2="105" stroke="rgba(99,115,145,0.4)" stroke-width="1.5"/>
+      <line id="edge-bc" x1="140" y1="50" x2="100" y2="105" stroke="rgba(99,115,145,0.4)" stroke-width="1.5"/>
+      <!-- Nodes -->
+      <circle cx="60"  cy="50"  r="14" fill="#161b27" stroke="#89b4fa" stroke-width="1.5" id="node-alice"/>
+      <circle cx="140" cy="50"  r="14" fill="#161b27" stroke="#a6e3a1" stroke-width="1.5" id="node-bob"/>
+      <circle cx="100" cy="105" r="14" fill="#161b27" stroke="#fab387" stroke-width="1.5" id="node-carol"/>
+      <text x="60"  y="54"  text-anchor="middle" fill="#89b4fa" font-size="9" font-family="monospace">alice</text>
+      <text x="140" y="54"  text-anchor="middle" fill="#a6e3a1" font-size="9" font-family="monospace">bob</text>
+      <text x="100" y="109" text-anchor="middle" fill="#fab387" font-size="9" font-family="monospace">carol</text>
+      <!-- Flying packet animations -->
+      <circle id="pkt1" r="3" fill="#cba6f7" opacity="0"/>
+      <circle id="pkt2" r="3" fill="#cba6f7" opacity="0"/>
+    </svg>
+    <hr>
+    <div class="stats-row">
+      <div class="stat"><div class="stat-val" id="stat-ops">0</div><div class="stat-label">total ops</div></div>
+      <div class="stat"><div class="stat-val" id="stat-synced" style="color:var(--green)">✓</div><div class="stat-label">converged</div></div>
+      <div class="stat"><div class="stat-val" id="stat-buf">0</div><div class="stat-label">buffered</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Operation log panel -->
+<div class="panel">
+  <div class="panel-label">operation log (alice's replica)</div>
+  <div class="log-scroll" id="op-log"></div>
+</div>
+
+<script>
+// ── CharId ────────────────────────────────────────────────────────
+class CharId {
+  constructor(peerId, ts) { this.peerId = peerId; this.ts = ts; }
+  equals(o) { return this.peerId === o.peerId && this.ts === o.ts; }
+  compareTo(o) {
+    if (this.ts !== o.ts) return this.ts - o.ts;
+    return this.peerId < o.peerId ? -1 : this.peerId > o.peerId ? 1 : 0;
+  }
+  toString() { return this.peerId ? `${this.peerId}@${this.ts}` : 'ROOT'; }
+}
+const ROOT_ID = new CharId('', 0);
+
+// ── CharNode ──────────────────────────────────────────────────────
+class CharNode {
+  constructor(id, value, leftId) {
+    this.id = id; this.value = value; this.leftId = leftId;
+    this.deleted = false; this.next = null;
+  }
+}
+
+// ── RGA ───────────────────────────────────────────────────────────
+class RGA {
+  constructor() {
+    this.head = new CharNode(ROOT_ID, '\0', null);
+    this.index = new Map();
+    this.index.set(ROOT_ID.toString(), this.head);
+  }
+
+  _findNode(id) { return this.index.get(id.toString()); }
+
+  _insertNode(node) {
+    const left = this._findNode(node.leftId);
+    if (!left) throw new Error('Left anchor missing: ' + node.leftId);
+    let cur = left.next;
+    while (cur && this._shouldComeBefore(cur, node)) { left.next && (cur = cur.next) || (cur = null); break; }
+    // rescan properly
+    let scan = left;
+    let scanned = scan.next;
+    while (scanned) {
+      if (!scanned.leftId.equals(node.leftId)) break;
+      if (scanned.id.compareTo(node.id) > 0) { scan = scanned; scanned = scanned.next; }
+      else break;
+    }
+    node.next = scan.next;
+    scan.next = node;
+    this.index.set(node.id.toString(), node);
+  }
+
+  _shouldComeBefore(existing, incoming) {
+    if (!existing.leftId.equals(incoming.leftId)) return false;
+    return existing.id.compareTo(incoming.id) > 0;
+  }
+
+  _leftIdForIndex(idx) {
+    let cur = this.head; let seen = 0;
+    while (cur.next && seen < idx) { cur = cur.next; if (!cur.deleted) seen++; }
+    return cur.id;
+  }
+
+  _visibleAt(idx) {
+    let cur = this.head.next; let seen = 0;
+    while (cur) { if (!cur.deleted) { if (seen === idx) return cur; seen++; } cur = cur.next; }
+    return null;
+  }
+
+  localInsert(idx, ch, peerId, clock) {
+    const leftId = this._leftIdForIndex(idx);
+    const ts = clock.increment(peerId);
+    const id = new CharId(peerId, ts);
+    const node = new CharNode(id, ch, leftId);
+    this._insertNode(node);
+    return { type:'INSERT', charId:id, leftId, ch, peerId, ts, clock: clock.snapshot() };
+  }
+
+  localDelete(idx, peerId, clock) {
+    const node = this._visibleAt(idx);
+    if (!node) return null;
+    node.deleted = true;
+    const ts = clock.increment(peerId);
+    return { type:'DELETE', charId:node.id, leftId:node.leftId, ch:node.value, peerId, ts, clock: clock.snapshot() };
+  }
+
+  applyRemote(op) {
+    if (op.type === 'INSERT') {
+      if (this.index.has(op.charId.toString())) return false;
+      const node = new CharNode(op.charId, op.ch, op.leftId);
+      this._insertNode(node);
+      return true;
+    } else {
+      const node = this._findNode(op.charId);
+      if (node) { node.deleted = true; return true; }
+      return false;
+    }
+  }
+
+  hasNode(id) { return this.index.has(id.toString()); }
+
+  getText() {
+    let s = ''; let cur = this.head.next;
+    while (cur) { if (!cur.deleted) s += cur.value; cur = cur.next; }
+    return s;
+  }
+
+  getNodes() {
+    let nodes = []; let cur = this.head.next;
+    while (cur) { nodes.push(cur); cur = cur.next; }
+    return nodes;
+  }
+
+  length() {
+    let c = 0; let cur = this.head.next;
+    while (cur) { if (!cur.deleted) c++; cur = cur.next; }
+    return c;
+  }
+}
+
+// ── VectorClock ───────────────────────────────────────────────────
+class VectorClock {
+  constructor(data={}) { this.data = {...data}; }
+  increment(peerId) { this.data[peerId] = (this.data[peerId]||0)+1; return this.data[peerId]; }
+  merge(other) { for (const [k,v] of Object.entries(other.data)) this.data[k] = Math.max(this.data[k]||0,v); }
+  get(peerId) { return this.data[peerId]||0; }
+  snapshot() { return new VectorClock({...this.data}); }
+  toString() { return JSON.stringify(this.data); }
+}
+
+// ── DeliveryBuffer ────────────────────────────────────────────────
+class DeliveryBuffer {
+  constructor() { this.pending = []; }
+  deliver(op, rga, clock) {
+    this.pending.push(op);
+    return this.drain(rga, clock);
+  }
+  drain(rga, clock) {
+    const applied = [];
+    let progress = true;
+    while (progress && this.pending.length) {
+      progress = false;
+      for (let i = this.pending.length-1; i >= 0; i--) {
+        const op = this.pending[i];
+        if (this._depMet(op, rga)) {
+          this.pending.splice(i,1);
+          rga.applyRemote(op);
+          clock.merge(op.clock);
+          applied.push(op);
+          progress = true;
+        }
+      }
+    }
+    return applied;
+  }
+  _depMet(op, rga) {
+    if (op.type === 'INSERT') return rga.hasNode(op.leftId);
+    return rga.hasNode(op.charId);
+  }
+  count() { return this.pending.length; }
+}
+
+// ── Peer simulation ───────────────────────────────────────────────
+const PEERS = ['alice','bob','carol'];
+const COLORS = { alice:'#89b4fa', bob:'#a6e3a1', carol:'#fab387' };
+
+const state = {};
+PEERS.forEach(p => {
+  state[p] = {
+    id: p,
+    rga: new RGA(),
+    clock: new VectorClock(),
+    log: [],
+    buffer: new DeliveryBuffer(),
+    partitioned: false,
+    cursor: 0,
+  };
+});
+
+let events = [];
+let startTime = Date.now();
+let chaosTimer = null;
+let partitionedPeer = null;
+let totalOps = 0;
+
+// ── Simulation core ───────────────────────────────────────────────
+
+function localEdit(peerId, type, idx, ch) {
+  const p = state[peerId];
+  let op;
+  if (type === 'INSERT') {
+    op = p.rga.localInsert(idx, ch, peerId, p.clock);
+    p.cursor = idx + 1;
+  } else {
+    op = p.rga.localDelete(idx, peerId, p.clock);
+    if (op) p.cursor = Math.max(0, idx);
+  }
+  if (!op) return;
+  p.log.push(op);
+  totalOps++;
+  broadcast(peerId, op);
+  addEvent(`${peerId} ${type === 'INSERT' ? 'typed' : 'deleted'} '${ch || '⌫'}'`, 'edit', peerId);
+}
+
+function broadcast(fromPeer, op) {
+  PEERS.forEach(toPeer => {
+    if (toPeer === fromPeer) return;
+    const from = state[fromPeer];
+    const to   = state[toPeer];
+    if (from.partitioned || to.partitioned) return;
+    const delay = 40 + Math.random() * 80;
+    // Occasionally deliver out of order to demo causal buffer
+    const actualDelay = Math.random() < 0.08 ? delay + 200 : delay;
+    setTimeout(() => deliverRemote(toPeer, op), actualDelay);
+    animatePacket(fromPeer, toPeer);
+  });
+}
+
+function deliverRemote(toPeer, op) {
+  const p = state[toPeer];
+  const applied = p.buffer.deliver(op, p.rga, p.clock);
+  if (applied.length === 0) {
+    addEvent(`${toPeer} buffered op (causal dep missing)`, 'buffer', toPeer);
+  }
+  if (applied.length > 0) {
+    p.log.push(...applied.filter(a => !p.log.some(l => l.ts===a.ts && l.peerId===a.peerId)));
+  }
+  render();
+}
+
+// ── Scenarios ─────────────────────────────────────────────────────
+
+function runScenario(name) {
+  if (name === 'type') {
+    const phrases = [
+      { peer:'alice', text:'Hello, world! ' },
+      { peer:'bob',   text:'This is Bob. ' },
+      { peer:'carol', text:'Carol here! ' },
+    ];
+    let delay = 0;
+    phrases.forEach(({ peer, text }) => {
+      text.split('').forEach(ch => {
+        const pos = state[peer].cursor;
+        setTimeout(() => localEdit(peer, 'INSERT', state[peer].cursor, ch), delay);
+        delay += 60 + Math.random() * 40;
+      });
+    });
+  }
+
+  else if (name === 'concurrent') {
+    // All three insert at same position simultaneously — triggers tie-breaking
+    addEvent('Concurrent insert: all peers insert at position 0', 'sync');
+    setTimeout(() => {
+      const pos = 0;
+      localEdit('alice', 'INSERT', pos, 'A');
+      localEdit('bob',   'INSERT', pos, 'B');
+      localEdit('carol', 'INSERT', pos, 'C');
+    }, 10);
+  }
+
+  else if (name === 'partition') {
+    if (partitionedPeer) return;
+    partitionedPeer = 'bob';
+    state.bob.partitioned = true;
+    document.getElementById('partition-bob').classList.add('active');
+    document.getElementById('status-bob').className = 'status-badge badge-offline';
+    document.getElementById('status-bob').textContent = 'partitioned';
+    document.getElementById('edge-ab').style.strokeDasharray = '4 3';
+    document.getElementById('edge-ab').style.stroke = 'rgba(243,139,168,0.3)';
+    document.getElementById('edge-bc').style.strokeDasharray = '4 3';
+    document.getElementById('edge-bc').style.stroke = 'rgba(243,139,168,0.3)';
+    document.getElementById('btn-heal').disabled = false;
+    document.getElementById('btn-partition').disabled = true;
+    addEvent('Bob partitioned from the network', 'offline');
+
+    // Alice and Carol keep editing while Bob is partitioned
+    setTimeout(() => localEdit('alice', 'INSERT', state.alice.cursor, 'X'), 300);
+    setTimeout(() => localEdit('carol', 'INSERT', state.carol.cursor, 'Y'), 500);
+    setTimeout(() => localEdit('bob',   'INSERT', state.bob.cursor,   'Z'), 400);
+  }
+
+  else if (name === 'heal') {
+    if (!partitionedPeer) return;
+    state.bob.partitioned = false;
+    document.getElementById('partition-bob').classList.remove('active');
+    document.getElementById('status-bob').className = 'status-badge badge-syncing';
+    document.getElementById('status-bob').textContent = 'syncing…';
+    document.getElementById('edge-ab').style.strokeDasharray = 'none';
+    document.getElementById('edge-ab').style.stroke = 'rgba(99,115,145,0.4)';
+    document.getElementById('edge-bc').style.strokeDasharray = 'none';
+    document.getElementById('edge-bc').style.stroke = 'rgba(99,115,145,0.4)';
+    document.getElementById('btn-partition').disabled = false;
+    document.getElementById('btn-heal').disabled = true;
+    addEvent('Healing partition — Bob rejoins cluster', 'connect');
+
+    // Anti-entropy: exchange missing ops
+    const aliceLog = state.alice.log;
+    const bobLog   = state.bob.log;
+
+    // Bob sends his ops to alice and carol
+    bobLog.forEach((op, i) => setTimeout(() => {
+      deliverRemote('alice', op);
+      deliverRemote('carol', op);
+    }, i * 30));
+
+    // Alice sends missing ops to bob
+    aliceLog.forEach((op, i) => setTimeout(() => deliverRemote('bob', op), i * 30 + 50));
+
+    // Carol sends missing ops to bob
+    state.carol.log.forEach((op, i) => setTimeout(() => deliverRemote('bob', op), i * 30 + 100));
+
+    setTimeout(() => {
+      document.getElementById('status-bob').className = 'status-badge badge-online';
+      document.getElementById('status-bob').textContent = 'online';
+      addEvent('Bob fully synced after partition heal ✓', 'connect');
+      partitionedPeer = null;
+    }, 1500);
+  }
+
+  else if (name === 'chaos') {
+    if (chaosTimer) { clearInterval(chaosTimer); chaosTimer = null; document.getElementById('btn-chaos').classList.remove('active'); return; }
+    document.getElementById('btn-chaos').classList.add('active');
+    const chars = 'abcdefghijklmnopqrstuvwxyz '.split('');
+    chaosTimer = setInterval(() => {
+      const peer = PEERS[Math.floor(Math.random() * PEERS.length)];
+      if (state[peer].partitioned) return;
+      const ch = chars[Math.floor(Math.random() * chars.length)];
+      const len = state[peer].rga.length();
+      const pos = Math.floor(Math.random() * (len + 1));
+      if (Math.random() < 0.2 && len > 0) localEdit(peer, 'DELETE', Math.floor(Math.random() * len), '');
+      else localEdit(peer, 'INSERT', pos, ch);
+    }, 200);
+    setTimeout(() => { if (chaosTimer) { clearInterval(chaosTimer); chaosTimer = null; document.getElementById('btn-chaos').classList.remove('active'); } }, 8000);
+  }
+}
+
+function resetAll() {
+  if (chaosTimer) { clearInterval(chaosTimer); chaosTimer = null; }
+  PEERS.forEach(p => {
+    state[p] = { id:p, rga:new RGA(), clock:new VectorClock(), log:[], buffer:new DeliveryBuffer(), partitioned:false, cursor:0 };
+    document.getElementById('partition-'+p).classList.remove('active');
+    document.getElementById('status-'+p).className = 'status-badge badge-online';
+    document.getElementById('status-'+p).textContent = 'online';
+  });
+  ['ab','ac','bc'].forEach(e => {
+    document.getElementById('edge-'+e).style.strokeDasharray = 'none';
+    document.getElementById('edge-'+e).style.stroke = 'rgba(99,115,145,0.4)';
+  });
+  document.getElementById('btn-partition').disabled = false;
+  document.getElementById('btn-heal').disabled = true;
+  document.getElementById('btn-chaos').classList.remove('active');
+  events = []; totalOps = 0; partitionedPeer = null;
+  startTime = Date.now();
+  render();
+}
+
+// ── Rendering ─────────────────────────────────────────────────────
+
+function addEvent(text, type='edit', peer=null) {
+  const t = ((Date.now() - startTime)/1000).toFixed(1) + 's';
+  events.unshift({ t, text, type, peer });
+  if (events.length > 80) events.pop();
+  renderEvents();
+}
+
+function renderEvents() {
+  const el = document.getElementById('event-stream');
+  el.innerHTML = events.slice(0,30).map(e => {
+    const color = e.peer ? `color:${COLORS[e.peer] || 'inherit'}` : '';
+    return `<div class="event-entry"><span class="event-time">${e.t}</span><span class="event-text ${e.type}" style="${color}">${e.text}</span></div>`;
+  }).join('');
+}
+
+function renderDoc(peerId) {
+  const p = state[peerId];
+  const nodes = p.rga.getNodes();
+  const el = document.getElementById('doc-' + peerId);
+  let html = '';
+  let visIdx = 0;
+  nodes.forEach(node => {
+    if (node.deleted) return;
+    const peerClass = 'from-' + node.id.peerId;
+    const isCursor = visIdx === p.cursor;
+    if (isCursor) html += '<span class="char-cursor"></span>';
+    const ch = node.value === ' ' ? '&nbsp;' : (node.value === '\n' ? '<br>' : node.value);
+    html += `<span class="char-span ${peerClass}">${ch}</span>`;
+    visIdx++;
+  });
+  if (p.cursor >= visIdx) html += '<span class="char-cursor"></span>';
+  el.innerHTML = html;
+}
+
+function renderClock(peerId) {
+  const clock = state[peerId].clock;
+  ['alice','bob','carol'].forEach(peer => {
+    const el = document.getElementById(`vc-${peerId}-${peer[0]}`);
+    if (!el) return;
+    const val = clock.get(peer);
+    const old = parseInt(el.textContent) || 0;
+    el.textContent = val;
+    if (val > old) { el.style.color = COLORS[peer]; setTimeout(() => el.style.color = '', 600); }
+  });
+}
+
+function renderConvergence() {
+  const texts = PEERS.map(p => state[p].rga.getText());
+  const allSame = texts.every(t => t === texts[0]);
+  const maxLen = Math.max(...PEERS.map(p => state[p].log.length), 1);
+  PEERS.forEach(p => {
+    const fill = document.getElementById('conv-' + p);
+    const pLen = state[p].log.length;
+    const pct = Math.round(pLen / maxLen * 100);
+    fill.style.width = pct + '%';
+    fill.style.background = allSame ? 'var(--green)' : 'var(--yellow)';
+  });
+  document.getElementById('stat-synced').textContent = allSame ? '✓' : '✗';
+  document.getElementById('stat-synced').style.color = allSame ? 'var(--green)' : 'var(--red)';
+}
+
+function render() {
+  PEERS.forEach(p => {
+    renderDoc(p);
+    renderClock(p);
+    document.getElementById('log-count-' + p).textContent = state[p].log.length;
+    document.getElementById('buf-' + p).textContent = state[p].buffer.count();
+  });
+  renderConvergence();
+  renderOpLog();
+  document.getElementById('stat-ops').textContent = totalOps;
+  document.getElementById('stat-buf').textContent = PEERS.reduce((s,p) => s + state[p].buffer.count(), 0);
+}
+
+function renderOpLog() {
+  const log = state.alice.log.slice(-20).reverse();
+  document.getElementById('op-log').innerHTML = log.map((op, i) => {
+    const isIns = op.type === 'INSERT';
+    const ch = op.ch === ' ' ? '·' : (op.ch === '\n' ? '↵' : op.ch);
+    return `<div class="log-entry">
+      <span class="log-idx">${state.alice.log.length - i}</span>
+      <span class="log-type ${isIns?'ins':'del'}">${op.type}</span>
+      <span class="log-char" style="color:${COLORS[op.peerId]}">'${ch}'</span>
+      <span class="log-meta">${op.peerId}@${op.ts} · left=${op.leftId.toString().slice(0,10)}</span>
+    </div>`;
+  }).join('');
+}
+
+// ── Packet animation ──────────────────────────────────────────────
+const NODE_POS = { alice:[60,50], bob:[140,50], carol:[100,105] };
+
+function animatePacket(from, to) {
+  const svg = document.getElementById('net-svg');
+  const [x1,y1] = NODE_POS[from];
+  const [x2,y2] = NODE_POS[to];
+  const pkt = document.createElementNS('http://www.w3.org/2000/svg','circle');
+  pkt.setAttribute('r','3');
+  pkt.setAttribute('fill', COLORS[from]);
+  pkt.setAttribute('cx', x1);
+  pkt.setAttribute('cy', y1);
+  svg.appendChild(pkt);
+  const start = performance.now();
+  const dur = 200;
+  function step(now) {
+    const t = Math.min((now-start)/dur, 1);
+    pkt.setAttribute('cx', x1 + (x2-x1)*t);
+    pkt.setAttribute('cy', y1 + (y2-y1)*t);
+    pkt.setAttribute('opacity', 1-t*0.3);
+    if (t < 1) requestAnimationFrame(step);
+    else svg.removeChild(pkt);
+  }
+  requestAnimationFrame(step);
+}
+
+// ── Boot ──────────────────────────────────────────────────────────
+setInterval(render, 200);
+render();
+addEvent('Cluster started — 3 peers, full mesh topology', 'connect');
+</script>
+</body>
+</html>

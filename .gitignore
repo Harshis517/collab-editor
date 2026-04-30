@@ -1,0 +1,8 @@
+target/
+logs/
+*.class
+*.jar
+.DS_Store
+.idea/
+*.iml
+.vscode/settings.json
